@@ -1,0 +1,230 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// =====================================================
+// ENUMS
+// =====================================================
+
+enum UserRole {
+  ADMIN
+  SALES
+  WAREHOUSE
+  ACCOUNTS
+}
+
+enum CustomerType {
+  RETAIL
+  WHOLESALE
+  DISTRIBUTOR
+}
+
+enum CustomerStatus {
+  LEAD
+  ACTIVE
+  INACTIVE
+}
+
+enum StockMovementType {
+  IN
+  OUT
+}
+
+enum ChallanStatus {
+  DRAFT
+  CONFIRMED
+  CANCELLED
+}
+
+// =====================================================
+// USERS
+// =====================================================
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  customersCreated Customer[]       @relation("CustomerCreatedBy")
+  followUpsCreated CustomerFollowUp[]
+  productsCreated  Product[]        @relation("ProductCreatedBy")
+  stockMovements   StockMovement[]
+  challansCreated  Challan[]        @relation("ChallanCreatedBy")
+  auditLogs        AuditLog[]
+
+  @@index([role])
+  @@index([isActive])
+}
+
+// =====================================================
+// CUSTOMERS / CRM
+// =====================================================
+
+model Customer {
+  id             Int            @id @default(autoincrement())
+  name           String
+  mobile         String
+  email          String?
+  businessName   String
+  gstNumber      String?
+  customerType   CustomerType
+  address        String
+  status         CustomerStatus @default(LEAD)
+  followUpDate   DateTime?
+  notes          String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  createdById    Int
+
+  createdBy      User             @relation("CustomerCreatedBy", fields: [createdById], references: [id])
+  followUps      CustomerFollowUp[]
+  challans       Challan[]
+
+  @@index([name])
+  @@index([mobile])
+  @@index([businessName])
+  @@index([status])
+  @@index([customerType])
+  @@index([followUpDate])
+}
+
+model CustomerFollowUp {
+  id           Int      @id @default(autoincrement())
+  customerId   Int
+  note         String
+  followUpDate DateTime
+  createdById  Int
+  createdAt    DateTime @default(now())
+
+  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdBy    User     @relation(fields: [createdById], references: [id])
+
+  @@index([customerId])
+  @@index([followUpDate])
+}
+
+// =====================================================
+// PRODUCTS / INVENTORY
+// =====================================================
+
+model Product {
+  id                Int      @id @default(autoincrement())
+  name              String
+  sku               String   @unique
+  category          String
+  unitPrice         Decimal  @db.Decimal(12, 2)
+  currentStock      Int      @default(0)
+  minimumStock      Int      @default(0)
+  warehouseLocation String
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  createdById       Int
+
+  createdBy      User            @relation("ProductCreatedBy", fields: [createdById], references: [id])
+  stockMovements StockMovement[]
+  challanItems   ChallanItem[]
+
+  @@index([name])
+  @@index([category])
+  @@index([currentStock])
+  @@index([minimumStock])
+}
+
+// =====================================================
+// STOCK MOVEMENTS
+// =====================================================
+
+model StockMovement {
+  id           Int                @id @default(autoincrement())
+  productId    Int
+  quantity     Int
+  movementType StockMovementType
+  reason       String
+  createdById  Int
+  createdAt    DateTime           @default(now())
+
+  product      Product @relation(fields: [productId], references: [id])
+  createdBy    User    @relation(fields: [createdById], references: [id])
+
+  @@index([productId])
+  @@index([movementType])
+  @@index([createdAt])
+}
+
+// =====================================================
+// SALES CHALLANS
+// =====================================================
+
+model Challan {
+  id            Int           @id @default(autoincrement())
+  challanNumber String        @unique
+  customerId    Int
+  totalQuantity Int
+  status        ChallanStatus @default(DRAFT)
+  createdById   Int
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  customer    Customer     @relation(fields: [customerId], references: [id])
+  createdBy   User         @relation("ChallanCreatedBy", fields: [createdById], references: [id])
+  items       ChallanItem[]
+
+  @@index([customerId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// =====================================================
+// CHALLAN ITEMS
+// IMPORTANT: PRODUCT SNAPSHOT DATA IS STORED HERE
+// =====================================================
+
+model ChallanItem {
+  id          Int      @id @default(autoincrement())
+  challanId   Int
+  productId   Int
+
+  // Snapshot fields
+  productName String
+  sku         String
+  unitPrice   Decimal  @db.Decimal(12, 2)
+
+  quantity    Int
+
+  challan     Challan  @relation(fields: [challanId], references: [id], onDelete: Cascade)
+  product     Product  @relation(fields: [productId], references: [id])
+
+  @@index([challanId])
+  @@index([productId])
+}
+
+// =====================================================
+// AUDIT LOG
+// =====================================================
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int?
+  action     String
+  entity     String
+  entityId   Int?
+  details    String?
+  createdAt  DateTime @default(now())
+
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([entity])
+  @@index([createdAt])
+}
